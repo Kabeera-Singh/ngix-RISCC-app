@@ -1,11 +1,12 @@
-    <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RISCC Shiny Applications</title>
-    <link rel="stylesheet" href="www/css/style.css?v=20261125" />
+    <title>Contact Us - RISCC Shiny Applications</title>
+    <link rel="stylesheet" href="www/css/style.css?v=20261201" />
+    <link rel="stylesheet" href="www/css/contact.css?v=20261201" />
     <!-- Google Analytics -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-1R3RGCQW0P"></script>
     <script>
@@ -17,48 +18,68 @@
 </head>
 
 <body>
-    <header>
-        <div class="container">
-            <div class="header-content">
-                <div class="logo">
-                    <img src="www/C-Snap Logo.png" alt="RISCC Logo" />
-                    <h1>Climate-Smart Native Plants for the Northeast</h1>
-                </div>
-                <nav>
-                    <ul>
-                        <li><a href="/">Home</a></li>
-                        <li><a href="/resources.html">Information Resources</a></li>
-                        <li class="dropdown">
-                            <a href="#" class="dropdown-toggle">Tools</a>
-                            <ul class="dropdown-menu">
-                                <li><a href="./plant-selection/">Climate-Smart Plant Selection Tool</a></li>
-                            </ul>
-                        </li>
-                        <li><a href="/about.html">About</a></li>
-                    </ul>
-                </nav>
-            </div>
-        </div>
-    </header>
+  <div id="header-placeholder"></div>
     <main>
         <section class="intro">
             <div class="container">
-                <h2>Welcome to Climate-Smart Native Plant Tools (C-SNaP tools)</h2>
-                <span>
-                    C-SNaP resources have been created by members of the Spatial Ecology Lab at the University of Massachusetts Amherst in collaboration with the Northeast Regional Invasive Species & Climate Change Network with support from the USGS Northeast Climate Adaptation Science Center.                </span>
+                <h2>Contact Us</h2>
+
+                <div class="contact-grid">
+                    <div class="contact-card">
+                        <h3>Have specific questions about C-SNaP products?</h3>
+                        <p>Contact Jenica Allen or Bethany Bradley:</p>
+                        <ul class="contact-people">
+                            <li>
+                                <strong>Jenica Allen</strong>
+                                <a href="mailto:jenicaa@umass.edu">jenicaa@umass.edu</a>
+                            </li>
+                            <li>
+                                <strong>Bethany Bradley</strong>
+                                <a href="mailto:bbradley@eco.umass.edu">bbradley@eco.umass.edu</a>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div class="contact-card">
+                        <h3>Want to stay informed about climate-smart plants?</h3>
+                        <p>
+                            We post C-SNaP information to the listserv for the Northeast Regional Invasive
+                            Species &amp; Climate Change (NE RISCC). You can
+                            <a href="https://www.risccnetwork.org/contact-us-2" target="_blank" rel="noopener">sign up here</a>.
+                            If you're interested in summaries of relevant research, you can find a lot of
+                            scientific information about climate-smart restoration and assisted migration on
+                            NE RISCC's
+                            <a href="https://www.risccnetwork.org/research-summaries?category=Assisted%20Migration%20and%20Climate-Smart%20Restoration" target="_blank" rel="noopener">research summary page</a>.
+                        </p>
+                    </div>
                 </div>
-                </section>
+            </div>
+        </section>
     </main>
-    <script>
-      document.addEventListener('click', function(e) {
-        var link = e.target.closest('a[href^="http"]');
-        if (link && !link.href.includes(window.location.hostname)) {
-          gtag('event', 'outbound_click', {
-            link_url: link.href,
-            link_text: link.textContent.trim().substring(0, 50)
-          });
-        }
-      });
-    </script>
-    </body>
-    </html>
+
+  <!-- Universal footer -->
+  <div id="footer-placeholder"></div>
+
+  <!-- Load reusable header/footer -->
+  <script>
+    async function loadFragment(id, file) {
+      const response = await fetch(file);
+      document.getElementById(id).innerHTML = await response.text();
+    }
+    loadFragment("header-placeholder", "/partials/header.html");
+    loadFragment("footer-placeholder", "/partials/footer.html");
+  </script>
+  <script>
+    document.addEventListener('click', function(e) {
+      var link = e.target.closest('a[href^="http"]');
+      if (link && !link.href.includes(window.location.hostname)) {
+        gtag('event', 'outbound_click', {
+          link_url: link.href,
+          link_text: link.textContent.trim().substring(0, 50)
+        });
+      }
+    });
+  </script>
+</body>
+
+</html>
