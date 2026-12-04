@@ -458,18 +458,18 @@ ui <- fluidPage(
     ")),
     tags$link(rel = "stylesheet", type = "text/css", href = "shared-colors.css"),
     tags$link(rel = "stylesheet", type = "text/css", href = "style.css"),
-    tags$link(
-      href = "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css",
-      rel = "stylesheet"
-    ),
+    # Font Awesome served from this server (bundled with Shiny's fontawesome package),
+    # not cdnjs, so network filters that block third-party CDNs can't stall the page
+    fontawesome::fa_html_dependency(),
     tags$script(HTML("
       $(document).on('shiny:disconnected', function(event) {
         if (!$('#proxy-error-banner').length) {
           $('body').prepend(
             '<div id=\"proxy-error-banner\" style=\"background:#fff3cd;border:1px solid #ffc107;padding:15px;margin:10px;border-radius:8px;text-align:center;\">' +
             '<strong>Connection Issue Detected</strong><br>' +
-            'If you are on a corporate network (VPN, Zscaler, etc.), the security software may be blocking this application.<br>' +
-            '<strong>Solutions:</strong> Try using a personal network, mobile hotspot, or ask IT to whitelist this domain.' +
+            'If you are on a government or corporate network (VPN, Zscaler, etc.), its security software may be blocking this tool.<br>' +
+            '<strong>Solutions:</strong> Reload the page, try a personal network or mobile hotspot, or ask your IT department to allow ' +
+            '<strong>www.climatesmartnativeplants.org</strong>.' +
             '</div>'
           );
         }

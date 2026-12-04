@@ -69,6 +69,9 @@ COPY shiny-server.conf /etc/shiny-server/shiny-server.conf
 COPY nginx/conf.d/default.conf /etc/nginx/nginx.conf
 COPY supervisor.conf /etc/supervisor/conf.d/supervisord.conf
 
+# Remove the demo apps rocker/shiny ships (01_hello, sample-apps, ...) so they aren't public
+RUN rm -rf /srv/shiny-server/*
+
 # Copy HTML and CSS
 COPY nginx/html/ /usr/share/nginx/html/
 COPY nginx/html/www/css/shared-colors.css /srv/shiny-server/plant-selection/www/shared-colors.css
