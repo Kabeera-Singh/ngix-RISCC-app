@@ -445,6 +445,27 @@ if (USE_PRECOMPUTED) {
   tree_node_mapping <- create_tree_mapping(filter_tree_structure, sorting_tree_structure, complete_filter_options)
 }
 
+# Shared caches (one copy for all users) ======================================
+# Every user shares a single R process, so repeated work queues everyone up.
+# Load each state's plant list once at startup instead of re-reading its file
+# on every change (12 small files, about 1 MB in memory).
+STATE_PLANTS <- if (USE_PRECOMPUTED) {
+  state_files <- list.files(PLANTS_BY_STATE_DIR, pattern = "\\.rds$", full.names = TRUE)
+  setNames(lapply(state_files, function(f) as.data.frame(readRDS(f))),
+           sub("\\.rds$", "", basename(state_files)))
+} else {
+  NULL
+}
+
+# Results and finished tables, keyed by state + selected filters/sorts. In a
+# room of people picking the same state and filters, each combination is
+# computed once and then served from memory.
+RESULTS_CACHE <- cachem::cache_mem(max_size = 300 * 1024^2)
+
+cache_key <- function(prefix, selection) {
+  paste0(prefix, rlang::hash(selection))
+}
+
 # User Interface Definition ===================================================
 ui <- fluidPage(
   # Include CSS and JavaScript dependencies
@@ -747,13 +768,22 @@ server <- function(input, output, session) {
       } else {
         plant_values_list <- lapply(seq_len(n), function(i) expand_bloom_period(plant_data[[column_name]][i]))
       }
-      target_lower <- tolower(target_values)
-      return(vapply(plant_values_list, function(pv) sum(tolower(pv) %in% target_lower), integer(1)))
+      return(count_list_matches(plant_values_list, target_values))
     }
+    # Vectorized: one trimws()/tolower() over all values instead of str_trim()
+    # per plant. The per-plant version was the largest single CPU cost under
+    # load (~30% of R's time), mostly stringr's argument checking.
     plant_values_list <- strsplit(as.character(plant_data[[column_name]]), "[,;/]")
-    plant_values_list <- lapply(plant_values_list, function(x) tolower(str_trim(x)))
-    target_lower <- tolower(target_values)
-    return(vapply(plant_values_list, function(pv) sum(pv %in% target_lower), integer(1)))
+    count_list_matches(plant_values_list, target_values)
+  }
+
+  # For each element of a list of character vectors, count how many of its
+  # values are in target_values (trimmed, case-insensitive).
+  count_list_matches <- function(values_list, target_values) {
+    flat <- tolower(trimws(unlist(values_list, use.names = FALSE)))
+    owner <- rep.int(seq_along(values_list), lengths(values_list))
+    hits <- flat %in% tolower(target_values)
+    tabulate(owner[hits], nbins = length(values_list))
   }
   
   check_category_matches <- function(plant_data, column_name, target_values) {
@@ -779,33 +809,45 @@ server <- function(input, output, session) {
     plant_data[category_matches, ]
   }
   
-  filtered_plant_list <- reactive({
+  # The user's current choices, settled for 300 ms so quick taps don't each
+  # trigger a recalculation. IDs are sorted so the same choices made in a
+  # different order hit the same cache entry.
+  current_selection <- reactive({
     req(input$selected_state)
-    
+    list(
+      state = input$selected_state,
+      filter_ids = sort(as.character(unlist(input$filter_tree))),
+      sorting_ids = sort(as.character(unlist(input$sorting_tree)))
+    )
+  }) %>% debounce(300)
+
+  filtered_plant_list <- reactive({
+    selection <- current_selection()
+    key <- cache_key("results", selection)
+    cached <- RESULTS_CACHE$get(key)
+    if (!cachem::is.key_missing(cached)) return(cached)
+
+    results <- compute_plant_list(selection)
+    if (is.null(results)) return(data.frame())  # error: don't cache it
+    RESULTS_CACHE$set(key, results)
+    results
+  })
+
+  compute_plant_list <- function(selection) {
     tryCatch({
-      state_abbreviation <- STATE_ABBREVIATIONS[input$selected_state]
-      
-      # Load state-specific data (pre-computed RDS or filter full dataset)
+      state_abbreviation <- STATE_ABBREVIATIONS[selection$state]
+
+      # State-specific data (pre-loaded at startup, or filter the full dataset)
       if (USE_PRECOMPUTED) {
-        state_file <- file.path(PLANTS_BY_STATE_DIR, paste0(state_abbreviation, ".rds"))
-        if (file.exists(state_file)) {
-          state_plants <- as.data.frame(readRDS(state_file))
-        } else {
-          state_plants <- data.frame()
-        }
+        state_plants <- STATE_PLANTS[[state_abbreviation]]
+        if (is.null(state_plants)) state_plants <- data.frame()
       } else {
         state_plants <- as.data.frame(as.data.table(cleaned_plant_data)[state == state_abbreviation])
       }
-      
+
       if (nrow(state_plants) == 0) return(data.frame())
-      
-      # Parse criteria from both trees
-      filter_ids <- input$filter_tree
-      sorting_ids <- input$sorting_tree
-      if (is.null(filter_ids)) filter_ids <- character(0)
-      if (is.null(sorting_ids)) sorting_ids <- character(0)
-      
-      criteria <- parse_selected_criteria(filter_ids, sorting_ids)
+
+      criteria <- parse_selected_criteria(selection$filter_ids, selection$sorting_ids)
       
       # Apply ALL filter criteria (must match all selected filter categories)
       filtered_plants <- state_plants
@@ -897,10 +939,10 @@ server <- function(input, output, session) {
       sorted_results
       
     }, error = function(e) {
-      message("Error in filtered_plant_list: ", e$message)
-      data.frame()
+      message("Error in compute_plant_list: ", e$message)
+      NULL
     })
-  }) %>% debounce(300)
+  }
   
   output$plant_results_count <- renderText({
     results <- filtered_plant_list()
@@ -912,10 +954,23 @@ server <- function(input, output, session) {
     paste(count, "plants found")
   })
   
+  # Keep DT's server-side mode. Client-side mode (server = FALSE) was tested and
+  # was slower under load: it pushes ~100 KB of rows through Shiny's polling
+  # channel on every change instead of one plain HTTP request.
   output$plant_results_table <- DT::renderDataTable({
-    tryCatch({
-      results <- filtered_plant_list()
+    selection <- current_selection()
+    # The date is in the key because the download filename includes it
+    key <- cache_key("table", c(selection, list(date = format(Sys.Date(), "%Y%m%d"))))
+    cached <- RESULTS_CACHE$get(key)
+    if (!cachem::is.key_missing(cached)) return(cached)
 
+    table_widget <- build_results_table(filtered_plant_list(), selection$state)
+    if (!isTRUE(attr(table_widget, "no_cache"))) RESULTS_CACHE$set(key, table_widget)
+    table_widget
+  })
+
+  build_results_table <- function(results, selected_state) {
+    tryCatch({
       if (is.null(results) || nrow(results) == 0) {
         return(datatable(
           data.frame("Message" = "No plants match your criteria. Try adjusting your filters."), 
@@ -925,8 +980,8 @@ server <- function(input, output, session) {
       }
 
       # Build a safe base filename for downloads: include state abbreviation (if set) and date
-      state_abbr <- if (!is.null(input$selected_state) && input$selected_state %in% names(STATE_ABBREVIATIONS)) {
-        STATE_ABBREVIATIONS[input$selected_state]
+      state_abbr <- if (!is.null(selected_state) && selected_state %in% names(STATE_ABBREVIATIONS)) {
+        STATE_ABBREVIATIONS[selected_state]
       } else {
         "ALL"
       }
@@ -1076,13 +1131,15 @@ server <- function(input, output, session) {
       dt_table
         
     }, error = function(e) {
-      datatable(
-        data.frame("Error" = paste("Error loading data:", e$message)), 
+      error_table <- datatable(
+        data.frame("Error" = paste("Error loading data:", e$message)),
         options = list(dom = 't', searching = FALSE),
         rownames = FALSE, colnames = ""
       )
+      attr(error_table, "no_cache") <- TRUE  # show it, but don't keep it
+      error_table
     })
-  })
+  }
 }
 
 # Application Execution ========================================================
